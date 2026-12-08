@@ -1,0 +1,40 @@
+// common.hpp - utilidades compartidas: contador de llamadas, límite y cronómetro
+#pragma once
+#include <cstdint>
+#include <chrono>
+#include <stdexcept>
+#include <vector>
+#include <string>
+#include <iostream>
+#include <iomanip>
+#include <functional>
+#include <sstream>
+
+inline uint64_t g_calls = 0;                 // llamadas recursivas / subproblemas evaluados
+inline uint64_t g_limit = 100000000ULL;      // 1e8: si la versión ingenua lo excede, se aborta
+struct LimitExceeded : std::runtime_error { LimitExceeded() : std::runtime_error("limite") {} };
+inline void tick() { if (++g_calls > g_limit) throw LimitExceeded(); }
+
+struct Result {
+    long long value = 0;     // valor óptimo (o -1 si no hay solución)
+    double ms = 0;           // tiempo en ms
+    uint64_t calls = 0;      // llamadas / celdas calculadas
+    bool aborted = false;    // true si superó el límite
+};
+
+// Ejecuta f(), mide tiempo y llamadas. Si supera el límite marca aborted.
+inline Result run(const std::function<long long()>& f) {
+    Result r; g_calls = 0;
+    auto t0 = std::chrono::steady_clock::now();
+    try { r.value = f(); } catch (const LimitExceeded&) { r.aborted = true; }
+    auto t1 = std::chrono::steady_clock::now();
+    r.ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    r.calls = g_calls;
+    return r;
+}
+
+inline std::string fmt(const Result& r) {
+    if (r.aborted) return "> limite (1e8 llamadas)";
+    std::ostringstream o; o << std::fixed << std::setprecision(3) << r.ms << " ms / " << r.calls << " llam.";
+    return o.str();
+}

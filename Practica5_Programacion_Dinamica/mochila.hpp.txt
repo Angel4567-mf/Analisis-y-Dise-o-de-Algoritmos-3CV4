@@ -1,0 +1,67 @@
+// mochila.hpp - Problema de la mochila 0/1 (maximizar valor sin exceder capacidad W)
+#pragma once
+#include "common.hpp"
+#include <algorithm>
+
+struct Item { int w; int v; };
+
+// 1) Recursividad ingenua: T(n) = 2T(n-1) + O(1) -> O(2^n)
+inline long long knap_naive(const std::vector<Item>& it, int i, int W) {
+    tick();
+    if (i == 0 || W == 0) return 0;
+    long long sin = knap_naive(it, i - 1, W);
+    if (it[i - 1].w > W) return sin;
+    long long con = it[i - 1].v + knap_naive(it, i - 1, W - it[i - 1].w);
+    return std::max(sin, con);
+}
+
+// 2) Memoizacion (top-down): O(n*W) estados, cada uno O(1)
+inline long long knap_memo_rec(const std::vector<Item>& it, int i, int W,
+                               std::vector<std::vector<long long>>& memo) {
+    if (i == 0 || W == 0) return 0;
+    if (memo[i][W] != -1) return memo[i][W];
+    tick();
+    long long best = knap_memo_rec(it, i - 1, W, memo);
+    if (it[i - 1].w <= W)
+        best = std::max(best, it[i - 1].v + knap_memo_rec(it, i - 1, W - it[i - 1].w, memo));
+    return memo[i][W] = best;
+}
+inline long long knap_memo(const std::vector<Item>& it, int W) {
+    std::vector<std::vector<long long>> memo(it.size() + 1, std::vector<long long>(W + 1, -1));
+    return knap_memo_rec(it, (int)it.size(), W, memo);
+}
+
+// 3) Tabulacion (bottom-up) con reconstruccion de los objetos elegidos
+inline long long knap_tab(const std::vector<Item>& it, int W, std::vector<int>* chosen = nullptr) {
+    int n = (int)it.size();
+    std::vector<std::vector<long long>> dp(n + 1, std::vector<long long>(W + 1, 0));
+    for (int i = 1; i <= n; ++i)
+        for (int w = 0; w <= W; ++w) {
+            tick();
+            dp[i][w] = dp[i - 1][w];
+            if (it[i - 1].w <= w) dp[i][w] = std::max(dp[i][w], dp[i - 1][w - it[i - 1].w] + it[i - 1].v);
+        }
+    if (chosen) {
+        chosen->clear();
+        for (int i = n, w = W; i > 0; --i)
+            if (dp[i][w] != dp[i - 1][w]) { chosen->push_back(i - 1); w -= it[i - 1].w; }
+        std::reverse(chosen->begin(), chosen->end());
+    }
+    return dp[n][W];
+}
+
+// Tabulacion optimizada en espacio O(W): recorrido descendente de w
+inline long long knap_tab_1d(const std::vector<Item>& it, int W) {
+    std::vector<long long> dp(W + 1, 0);
+    for (auto& x : it)
+        for (int w = W; w >= x.w; --w) { tick(); dp[w] = std::max(dp[w], dp[w - x.w] + x.v); }
+    return dp[W];
+}
+
+// Voraz por razon v/w (NO es optimo en 0/1): sirve para contrastar optimalidad
+inline long long knap_greedy(std::vector<Item> it, int W) {
+    std::sort(it.begin(), it.end(), [](const Item& a, const Item& b) { return (long long)a.v * b.w > (long long)b.v * a.w; });
+    long long tot = 0;
+    for (auto& x : it) if (x.w <= W) { W -= x.w; tot += x.v; }
+    return tot;
+}

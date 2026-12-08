@@ -1,0 +1,96 @@
+// lcs.hpp - LCSq (subsecuencia comun mas larga) y LCS (subcadena comun mas larga)
+#pragma once
+#include "common.hpp"
+#include <algorithm>
+
+// ======================= LCSq: SUBSECUENCIA =======================
+// 1) Ingenua: O(2^(n+m)) en el peor caso
+inline int lcsq_naive(const std::string& a, const std::string& b, int i, int j) {
+    tick();
+    if (i == 0 || j == 0) return 0;
+    if (a[i - 1] == b[j - 1]) return 1 + lcsq_naive(a, b, i - 1, j - 1);
+    return std::max(lcsq_naive(a, b, i - 1, j), lcsq_naive(a, b, i, j - 1));
+}
+// 2) Memoizacion: O(n*m)
+inline int lcsq_memo_rec(const std::string& a, const std::string& b, int i, int j, std::vector<std::vector<int>>& m) {
+    if (i == 0 || j == 0) return 0;
+    if (m[i][j] != -1) return m[i][j];
+    tick();
+    if (a[i - 1] == b[j - 1]) return m[i][j] = 1 + lcsq_memo_rec(a, b, i - 1, j - 1, m);
+    return m[i][j] = std::max(lcsq_memo_rec(a, b, i - 1, j, m), lcsq_memo_rec(a, b, i, j - 1, m));
+}
+inline int lcsq_memo(const std::string& a, const std::string& b) {
+    std::vector<std::vector<int>> m(a.size() + 1, std::vector<int>(b.size() + 1, -1));
+    return lcsq_memo_rec(a, b, (int)a.size(), (int)b.size(), m);
+}
+// 3) Tabulacion + reconstruccion de una LCSq
+inline int lcsq_tab(const std::string& a, const std::string& b, std::string* out = nullptr) {
+    int n = (int)a.size(), m = (int)b.size();
+    std::vector<std::vector<int>> dp(n + 1, std::vector<int>(m + 1, 0));
+    for (int i = 1; i <= n; ++i)
+        for (int j = 1; j <= m; ++j) {
+            tick();
+            dp[i][j] = a[i - 1] == b[j - 1] ? dp[i - 1][j - 1] + 1 : std::max(dp[i - 1][j], dp[i][j - 1]);
+        }
+    if (out) {
+        out->clear();
+        for (int i = n, j = m; i > 0 && j > 0;) {
+            if (a[i - 1] == b[j - 1]) { out->push_back(a[i - 1]); --i; --j; }
+            else if (dp[i - 1][j] >= dp[i][j - 1]) --i; else --j;
+        }
+        std::reverse(out->begin(), out->end());
+    }
+    return dp[n][m];
+}
+// Variante en espacio O(min(n,m)): solo longitud
+inline int lcsq_tab_2rows(const std::string& a, const std::string& b) {
+    std::vector<int> prev(b.size() + 1, 0), cur(b.size() + 1, 0);
+    for (size_t i = 1; i <= a.size(); ++i) {
+        for (size_t j = 1; j <= b.size(); ++j) {
+            tick();
+            cur[j] = a[i - 1] == b[j - 1] ? prev[j - 1] + 1 : std::max(prev[j], cur[j - 1]);
+        }
+        std::swap(prev, cur);
+    }
+    return prev[b.size()];
+}
+
+// ======================= LCS: SUBCADENA (contigua) =======================
+// 1) Ingenua con "racha" k: f(i,j,k) = mejor longitud usando a[0..i), b[0..j) con racha actual k
+//    Si hay mismatch se reinicia la racha -> O(3^(n+m)) en el peor caso
+inline int lcs_naive(const std::string& a, const std::string& b, int i, int j, int k) {
+    tick();
+    if (i == 0 || j == 0) return k;
+    int r = k;
+    if (a[i - 1] == b[j - 1]) r = std::max(r, lcs_naive(a, b, i - 1, j - 1, k + 1));
+    r = std::max(r, lcs_naive(a, b, i - 1, j, 0));
+    r = std::max(r, lcs_naive(a, b, i, j - 1, 0));
+    return r;
+}
+// 2) Memoizacion: el estado (i,j,k) tendria O(n*m*min(n,m)) celdas; se reformula con
+//    suf(i,j) = longitud del sufijo comun que termina en a[i-1], b[j-1]  -> O(n*m) estados.
+inline int lcs_suf(const std::string& a, const std::string& b, int i, int j, std::vector<std::vector<int>>& m) {
+    if (i == 0 || j == 0 || a[i - 1] != b[j - 1]) return 0;
+    if (m[i][j] != -1) return m[i][j];
+    tick();
+    return m[i][j] = 1 + lcs_suf(a, b, i - 1, j - 1, m);
+}
+inline int lcs_memo(const std::string& a, const std::string& b) {
+    std::vector<std::vector<int>> m(a.size() + 1, std::vector<int>(b.size() + 1, -1));
+    int best = 0;
+    for (int i = 1; i <= (int)a.size(); ++i)
+        for (int j = 1; j <= (int)b.size(); ++j) best = std::max(best, lcs_suf(a, b, i, j, m));
+    return best;
+}
+// 3) Tabulacion + reconstruccion de la subcadena
+inline int lcs_tab(const std::string& a, const std::string& b, std::string* out = nullptr) {
+    int n = (int)a.size(), m = (int)b.size(), best = 0, end = 0;
+    std::vector<std::vector<int>> dp(n + 1, std::vector<int>(m + 1, 0));
+    for (int i = 1; i <= n; ++i)
+        for (int j = 1; j <= m; ++j) {
+            tick();
+            if (a[i - 1] == b[j - 1]) { dp[i][j] = dp[i - 1][j - 1] + 1; if (dp[i][j] > best) { best = dp[i][j]; end = i; } }
+        }
+    if (out) *out = a.substr(end - best, best);
+    return best;
+}

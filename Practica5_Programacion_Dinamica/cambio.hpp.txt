@@ -1,0 +1,54 @@
+// cambio.hpp - Problema del cambio: minimo de monedas para sumar M (monedas ilimitadas)
+#pragma once
+#include "common.hpp"
+#include <algorithm>
+#include <climits>
+
+const long long INF = LLONG_MAX / 4;
+
+// 1) Recursividad ingenua: O(k^M) en el peor caso
+inline long long coin_naive(const std::vector<int>& c, int M) {
+    tick();
+    if (M == 0) return 0;
+    long long best = INF;
+    for (int d : c) if (d <= M) best = std::min(best, 1 + coin_naive(c, M - d));
+    return best;
+}
+
+// 2) Memoizacion: M estados, k transiciones -> O(M*k)
+inline long long coin_memo_rec(const std::vector<int>& c, int M, std::vector<long long>& memo) {
+    if (M == 0) return 0;
+    if (memo[M] != -2) return memo[M];
+    tick();
+    long long best = INF;
+    for (int d : c) if (d <= M) best = std::min(best, 1 + coin_memo_rec(c, M - d, memo));
+    return memo[M] = best;
+}
+inline long long coin_memo(const std::vector<int>& c, int M) {
+    std::vector<long long> memo(M + 1, -2);
+    return coin_memo_rec(c, M, memo);
+}
+
+// 3) Tabulacion con reconstruccion de las monedas usadas
+inline long long coin_tab(const std::vector<int>& c, int M, std::vector<int>* used = nullptr) {
+    std::vector<long long> dp(M + 1, INF); std::vector<int> from(M + 1, -1);
+    dp[0] = 0;
+    for (int m = 1; m <= M; ++m)
+        for (int d : c) if (d <= m && dp[m - d] + 1 < dp[m]) { tick(); dp[m] = dp[m - d] + 1; from[m] = d; }
+    if (used && dp[M] < INF) { used->clear(); for (int m = M; m > 0; m -= from[m]) used->push_back(from[m]); }
+    return dp[M];
+}
+
+// Numero de formas de dar el cambio (variante de conteo, tabulacion)
+inline long long coin_ways(const std::vector<int>& c, int M) {
+    std::vector<long long> w(M + 1, 0); w[0] = 1;
+    for (int d : c) for (int m = d; m <= M; ++m) w[m] += w[m - d];
+    return w[M];
+}
+
+// Voraz (monedas de mayor a menor): optimo solo en sistemas canonicos
+inline long long coin_greedy(std::vector<int> c, int M) {
+    std::sort(c.rbegin(), c.rend()); long long n = 0;
+    for (int d : c) { n += M / d; M %= d; }
+    return M == 0 ? n : INF;
+}

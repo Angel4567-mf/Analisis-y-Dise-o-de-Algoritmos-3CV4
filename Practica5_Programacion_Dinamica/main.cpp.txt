@@ -1,0 +1,159 @@
+// main.cpp - casos de prueba y benchmarks de la Practica 5
+#include "mochila.hpp"
+#include "cambio.hpp"
+#include "lcs.hpp"
+#include <random>
+#include <cstdlib>
+using namespace std;
+
+static mt19937_64 rng(2026);
+static int rnd(int a, int b) { return (int)(rng() % (uint64_t)(b - a + 1)) + a; }
+static string rstr(int n, int alpha) { string s(n, 'a'); for (auto& c : s) c = 'a' + rnd(0, alpha - 1); return s; }
+
+static string cell(const Result& r) { return fmt(r); }
+static bool agree(const vector<Result>& v) {
+    long long ref = -9; bool first = true;
+    for (auto& r : v) if (!r.aborted) { if (first) { ref = r.value; first = false; } else if (r.value != ref) return false; }
+    return true;
+}
+static void row(const string& name, const Result& a, const Result& b, const Result& c) {
+    cout << "| " << name << " | " << (a.aborted ? "-" : to_string(a.value)) << "/" << b.value << "/" << c.value
+         << " | " << cell(a) << " | " << cell(b) << " | " << cell(c) << " | " << (agree({a, b, c}) ? "OK" : "DIFIERE") << " |\n";
+}
+
+static vector<Item> rItems(int n, int maxw, int maxv) { vector<Item> v(n); for (auto& x : v) x = {rnd(1, maxw), rnd(1, maxv)}; return v; }
+
+void test_mochila() {
+    cout << "\n## MOCHILA\n| Caso | valor N/M/T | Ingenua | Memoizacion | Tabulacion | Coincide |\n|---|---|---|---|---|---|\n";
+    struct C { string nm; vector<Item> it; int W; };
+    vector<C> cs;
+    cs.push_back({"M1 clasico n=3 W=50", {{10, 60}, {20, 100}, {30, 120}}, 50});
+    cs.push_back({"M2 W=0", {{1, 5}, {2, 6}}, 0});
+    cs.push_back({"M3 todo pesa mas que W", {{10, 5}, {20, 6}}, 5});
+    cs.push_back({"M4 todo cabe n=10", rItems(10, 5, 50), 1000});
+    for (int n : {15, 20, 25, 30}) cs.push_back({"M random n=" + to_string(n) + " W=200", rItems(n, 40, 100), 200});
+    cs.push_back({"M random n=100 W=1000", rItems(100, 100, 500), 1000});
+    cs.push_back({"M random n=500 W=5000", rItems(500, 200, 1000), 5000});
+    cs.push_back({"M random n=1000 W=10000", rItems(1000, 300, 1000), 10000});
+    for (auto& c : cs) {
+        auto a = run([&] { return knap_naive(c.it, (int)c.it.size(), c.W); });
+        auto b = run([&] { return knap_memo(c.it, c.W); });
+        auto t = run([&] { return knap_tab(c.it, c.W); });
+        row(c.nm, a, b, t);
+    }
+    // optimalidad vs voraz y reconstruccion
+    vector<Item> it = {{10, 60}, {20, 100}, {30, 120}}; vector<int> ch;
+    long long opt = knap_tab(it, 50, &ch);
+    cout << "\nContraste voraz (razon v/w) en M1: voraz=" << knap_greedy(it, 50) << " optimo=" << opt << " objetos(indice)=";
+    for (int i : ch) cout << i + 1 << " "; cout << "\n";
+    int worse = 0, tot = 300; long long maxgap = 0;
+    for (int t = 0; t < tot; ++t) { auto v = rItems(10, 20, 60); long long o = knap_tab(v, 50), g = knap_greedy(v, 50); if (g < o) { ++worse; maxgap = max(maxgap, o - g); } }
+    cout << "Voraz suboptimo en " << worse << "/" << tot << " instancias aleatorias (n=10,W=50); mayor brecha=" << maxgap << "\n";
+    // espacio O(W)
+    auto big = rItems(1000, 300, 1000);
+    auto r1 = run([&] { return knap_tab(big, 10000); }); auto r2 = run([&] { return knap_tab_1d(big, 10000); });
+    cout << "n=1000,W=10000: tab 2D=" << r1.value << " (" << fixed << setprecision(1) << r1.ms << " ms), tab 1D=" << r2.value << " (" << r2.ms << " ms)\n";
+}
+
+void test_cambio() {
+    cout << "\n## CAMBIO\n| Caso | monedas N/M/T | Ingenua | Memoizacion | Tabulacion | Coincide |\n|---|---|---|---|---|---|\n";
+    struct C { string nm; vector<int> c; int M; };
+    vector<C> cs = {
+        {"C1 {1,5,10,25} M=63", {1, 5, 10, 25}, 63},
+        {"C2 {1,3,4} M=6", {1, 3, 4}, 6},
+        {"C3 {2} M=3 (imposible)", {2}, 3},
+        {"C4 {1,5,10} M=0", {1, 5, 10}, 0},
+        {"C5 {1,5,10,25} M=30", {1, 5, 10, 25}, 30},
+        {"C6 {1,5,10,25} M=45", {1, 5, 10, 25}, 45},
+        {"C7 {1,5,10,25,50} M=100", {1, 5, 10, 25, 50}, 100},
+        {"C8 {1,2,5,10,20,50,100,200} M=1000", {1, 2, 5, 10, 20, 50, 100, 200}, 1000},
+        {"C9 {1,2,5,10,20,50,100,200} M=100000", {1, 2, 5, 10, 20, 50, 100, 200}, 100000},
+        {"C10 {7,13,29,31} M=1000000", {7, 13, 29, 31}, 1000000},
+    };
+    for (auto& c : cs) {
+        auto a = run([&] { long long r = coin_naive(c.c, c.M); return r >= INF ? -1 : r; });
+        auto b = run([&] { long long r = coin_memo(c.c, c.M); return r >= INF ? -1 : r; });
+        auto t = run([&] { long long r = coin_tab(c.c, c.M); return r >= INF ? -1 : r; });
+        row(c.nm, a, b, t);
+    }
+    vector<int> u; long long r = coin_tab({1, 3, 4}, 6, &u);
+    cout << "\nC2 optimo=" << r << " monedas="; for (int x : u) cout << x << " ";
+    long long g = coin_greedy({1, 3, 4}, 6); cout << "| voraz=" << g << "\n";
+    cout << "Voraz en {1,5,10,25}, M=63: " << coin_greedy({1, 5, 10, 25}, 63) << " (optimo " << coin_tab({1, 5, 10, 25}, 63) << ")\n";
+    int bad = 0; for (int t = 0; t < 500; ++t) { vector<int> c = {1, rnd(2, 6), rnd(7, 12), rnd(13, 30)}; int M = rnd(1, 200); if (coin_greedy(c, M) > coin_tab(c, M)) ++bad; }
+    cout << "Voraz suboptimo en " << bad << "/500 sistemas aleatorios {1,a,b,c}\n";
+    cout << "Formas de dar 100 con {1,5,10,25,50}: " << coin_ways({1, 5, 10, 25, 50}, 100) << "\n";
+}
+
+void test_lcs() {
+    cout << "\n## LCSq (subsecuencia)\n| Caso | long N/M/T | Ingenua | Memoizacion | Tabulacion | Coincide |\n|---|---|---|---|---|---|\n";
+    struct C { string nm, a, b; };
+    vector<C> cs = {
+        {"Q1 ABCBDAB/BDCABA", "ABCBDAB", "BDCABA"},
+        {"Q2 una vacia", "", "ABC"},
+        {"Q3 iguales (12)", "ABCDEFGHIJKL", "ABCDEFGHIJKL"},
+        {"Q4 sin letras comunes (12)", "AAAAAAAAAAAA", "BBBBBBBBBBBB"},
+        {"Q5 aleatorio n=12 |S|=4", rstr(12, 4), rstr(12, 4)},
+        {"Q6 aleatorio n=16 |S|=4", rstr(16, 4), rstr(16, 4)},
+        {"Q7 aleatorio n=20 |S|=4", rstr(20, 4), rstr(20, 4)},
+        {"Q8 aleatorio n=24 |S|=26", rstr(24, 26), rstr(24, 26)},
+        {"Q9 aleatorio n=500 |S|=4", rstr(500, 4), rstr(500, 4)},
+        {"Q10 aleatorio n=2000 |S|=4", rstr(2000, 4), rstr(2000, 4)},
+        {"Q11 ADN-like n=3000 |S|=4", rstr(3000, 4), rstr(3000, 4)},
+    };
+    for (auto& c : cs) {
+        auto a = run([&] { return lcsq_naive(c.a, c.b, (int)c.a.size(), (int)c.b.size()); });
+        auto b = run([&] { return lcsq_memo(c.a, c.b); });
+        auto t = run([&] { return lcsq_tab(c.a, c.b); });
+        row(c.nm, a, b, t);
+    }
+    string s; lcsq_tab("ABCBDAB", "BDCABA", &s); cout << "\nQ1 una LCSq = " << s << "\n";
+    string x = rstr(5000, 4), y = rstr(5000, 4);
+    auto r1 = run([&] { return lcsq_tab(x, y); }); auto r2 = run([&] { return lcsq_tab_2rows(x, y); });
+    cout << "n=m=5000: tab completa=" << r1.value << " (" << fixed << setprecision(1) << r1.ms << " ms, ~100 MB), 2 filas=" << r2.value << " (" << r2.ms << " ms, ~40 KB)\n";
+
+    cout << "\n## LCS (subcadena)\n| Caso | long N/M/T | Ingenua | Memoizacion | Tabulacion | Coincide |\n|---|---|---|---|---|---|\n";
+    vector<C> ds = {
+        {"S1 ABABC/BABCA", "ABABC", "BABCA"},
+        {"S2 una vacia", "", "ABC"},
+        {"S3 iguales (12)", "ABCDEFGHIJKL", "ABCDEFGHIJKL"},
+        {"S4 sin letras comunes (12)", "AAAAAAAAAAAA", "BBBBBBBBBBBB"},
+        {"S5 aleatorio n=8 |S|=4", rstr(8, 4), rstr(8, 4)},
+        {"S6 aleatorio n=10 |S|=4", rstr(10, 4), rstr(10, 4)},
+        {"S7 aleatorio n=12 |S|=4", rstr(12, 4), rstr(12, 4)},
+        {"S8 aleatorio n=500 |S|=4", rstr(500, 4), rstr(500, 4)},
+        {"S9 aleatorio n=3000 |S|=4", rstr(3000, 4), rstr(3000, 4)},
+        {"S10 A^2000 vs A^2000 (peor caso memo)", string(2000, 'A'), string(2000, 'A')},
+    };
+    for (auto& c : ds) {
+        auto a = run([&] { return lcs_naive(c.a, c.b, (int)c.a.size(), (int)c.b.size(), 0); });
+        auto b = run([&] { return lcs_memo(c.a, c.b); });
+        auto t = run([&] { return lcs_tab(c.a, c.b); });
+        row(c.nm, a, b, t);
+    }
+    string sub; lcs_tab("ABABC", "BABCA", &sub); cout << "\nS1 subcadena = " << sub << "\n";
+    // Diferencia subsecuencia vs subcadena
+    string p = "ABCDEF", q = "AXBXCXDXEXF";
+    cout << "Contraste en \"" << p << "\" vs \"" << q << "\": LCSq=" << lcsq_tab(p, q) << ", LCS=" << lcs_tab(p, q) << "\n";
+    // pruebas aleatorias: coherencia de las tres versiones
+    int bad = 0; for (int t = 0; t < 300; ++t) { string a = rstr(rnd(0, 9), 3), b = rstr(rnd(0, 9), 3);
+        g_calls = 0; g_limit = 1ULL << 40;
+        if (lcsq_naive(a, b, (int)a.size(), (int)b.size()) != lcsq_memo(a, b) || lcsq_memo(a, b) != lcsq_tab(a, b)) ++bad;
+        if (lcs_naive(a, b, (int)a.size(), (int)b.size(), 0) != lcs_memo(a, b) || lcs_memo(a, b) != lcs_tab(a, b)) ++bad; }
+    g_limit = 100000000ULL;
+    cout << "300 pares aleatorios cortos: discrepancias entre versiones = " << bad << "\n";
+}
+
+int main() {
+    // Validacion cruzada previa (instancias pequenas aleatorias, limite desactivado)
+    g_limit = 1ULL << 40; int bad = 0;
+    for (int t = 0; t < 300; ++t) {
+        auto it = rItems(rnd(0, 10), 15, 40); int W = rnd(0, 40);
+        if (knap_naive(it, (int)it.size(), W) != knap_memo(it, W) || knap_memo(it, W) != knap_tab(it, W) || knap_tab(it, W) != knap_tab_1d(it, W)) ++bad;
+        vector<int> c = {rnd(1, 4), rnd(3, 8), rnd(7, 15)}; int M = rnd(0, 40);
+        if (coin_naive(c, M) != coin_memo(c, M) || coin_memo(c, M) != coin_tab(c, M)) ++bad;
+    }
+    cout << "Validacion cruzada mochila/cambio (300+300 instancias): discrepancias = " << bad << "\n";
+    g_limit = 100000000ULL;
+    test_mochila(); test_cambio(); test_lcs();
+}
